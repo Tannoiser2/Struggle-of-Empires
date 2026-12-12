@@ -48,10 +48,7 @@ var pitch := deg_to_rad(60.0)
 var _premuto := false
 var _ruota := false
 var _mosso := 0.0
-var _tocchi := {}
-var _dist0 := 0.0
-var _ang0 := 0.0
-var _medio0 := Vector2.ZERO
+var tocco := ToccoMappa.new()   # gesti con le dita: un dito sposta, due dita zoom, rotazione e inclinazione
 var _ultima_firma := ""
 
 ## posizioni (pixel della plancia 1800 x 998) degli spazi per le navi e delle tessere
@@ -213,6 +210,20 @@ static func pf(v: Vector2) -> Vector3:
 # ============================================================ input
 
 func _gui_input(ev: InputEvent) -> void:
+	var g := tocco.evento(ev)
+	if not g.is_empty():
+		# staccando un dito dopo un gesto a due dita la vista non salta (ci pensa ToccoMappa)
+		if g["clic"]:
+			_clicca(g["centro"])
+		distanza /= g["zoom"]
+		yaw += g["ruota"]              # la mappa gira come le dita
+		pitch += g["inclina"] * 0.004  # due dita che salgono: vista più radente
+		_sposta(g["sposta"])
+		accept_event()
+		return
+	# il mouse simulato dal tocco va ignorato: il tocco è già gestito sopra
+	if ToccoMappa.mouse_finto(ev):
+		return
 	if ev is InputEventMouseButton:
 		match ev.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
@@ -229,19 +240,12 @@ func _gui_input(ev: InputEvent) -> void:
 					_mosso = 0.0
 				else:
 					_premuto = false
-					if _mosso < 8.0 and _tocchi.size() <= 1:
-						var r := regione_a(ev.position)
-						var ogg := oggetto_a(ev.position)
-						if ogg != "":
-							oggetto_cliccato.emit(ogg, r)
-						elif r != "":
-							regione_cliccata.emit(r)
+					if _mosso < 8.0:
+						_clicca(ev.position)
 			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
 				_ruota = ev.pressed
 		accept_event()
 	elif ev is InputEventMouseMotion:
-		if _tocchi.size() >= 2:
-			return
 		if _ruota:
 			yaw -= ev.relative.x * 0.006
 			pitch += ev.relative.y * 0.005
@@ -253,43 +257,20 @@ func _gui_input(ev: InputEvent) -> void:
 		if r2 != sopra:
 			sopra = r2
 			regione_sopra.emit(r2)
-	elif ev is InputEventScreenTouch:
-		if ev.pressed:
-			_tocchi[ev.index] = ev.position
-		else:
-			_tocchi.erase(ev.index)
-		if _tocchi.size() == 2:
-			var k: Array = _tocchi.keys()
-			var a: Vector2 = _tocchi[k[0]]
-			var b: Vector2 = _tocchi[k[1]]
-			_dist0 = a.distance_to(b)
-			_ang0 = (b - a).angle()
-			_medio0 = (a + b) / 2.0
-			_mosso = 99.0
-		accept_event()
-	elif ev is InputEventScreenDrag:
-		_tocchi[ev.index] = ev.position
-		if _tocchi.size() >= 2:
-			var k: Array = _tocchi.keys()
-			var a: Vector2 = _tocchi[k[0]]
-			var b: Vector2 = _tocchi[k[1]]
-			var d := a.distance_to(b)
-			var ang := (b - a).angle()
-			var medio := (a + b) / 2.0
-			if _dist0 > 0:
-				distanza *= _dist0 / maxf(d, 1.0)
-			yaw -= wrapf(ang - _ang0, -PI, PI)
-			pitch += (medio.y - _medio0.y) * 0.004
-			_dist0 = d
-			_ang0 = ang
-			_medio0 = medio
-			_aggiorna_camera()
-		accept_event()
 	elif ev is InputEventMagnifyGesture:
 		distanza /= ev.factor
 		_aggiorna_camera()
 	elif ev is InputEventPanGesture:
 		_sposta(-ev.delta * 6.0)
+
+## clic o tocco breve: un oggetto (se c'è) o la regione sotto il punto
+func _clicca(pos: Vector2) -> void:
+	var r := regione_a(pos)
+	var ogg := oggetto_a(pos)
+	if ogg != "":
+		oggetto_cliccato.emit(ogg, r)
+	elif r != "":
+		regione_cliccata.emit(r)
 
 func _sposta(rel: Vector2) -> void:
 	var k := distanza * 0.0016

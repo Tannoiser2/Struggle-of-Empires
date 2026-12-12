@@ -24,8 +24,7 @@ var offset := Vector2.ZERO
 var _trascina := false
 var _trascinato := 0.0
 var _ultimo := Vector2.ZERO
-var _tocchi := {}
-var _dist_pizzico := 0.0
+var tocco := ToccoMappa.new()   # gesti con le dita: un dito sposta, due dita pizzicano
 var tempo := 0.0
 var velocita := 1.0
 ## battaglia o viaggio mostrati sopra la mappa
@@ -85,6 +84,21 @@ func zooma(f: float, centro: Vector2) -> void:
 	queue_redraw()
 
 func _gui_input(ev: InputEvent) -> void:
+	var g := tocco.evento(ev)
+	if not g.is_empty():
+		# staccando un dito dopo il pizzico la plancia non salta (ci pensa ToccoMappa)
+		if g["clic"]:
+			_clicca(g["centro"])
+		if g["zoom"] != 1.0:
+			zooma(g["zoom"], g["centro"])
+		if g["sposta"] != Vector2.ZERO and zoom > 1.0:
+			offset += g["sposta"]
+			_limita()
+			queue_redraw()
+		return
+	# il mouse simulato dal tocco va ignorato: il tocco è già gestito sopra
+	if ToccoMappa.mouse_finto(ev):
+		return
 	if ev is InputEventMouseButton:
 		if ev.button_index == MOUSE_BUTTON_WHEEL_UP and ev.pressed:
 			zooma(1.15, ev.position)
@@ -98,14 +112,9 @@ func _gui_input(ev: InputEvent) -> void:
 			else:
 				_trascina = false
 				if _trascinato < 8.0:
-					var r := regione_a(ev.position)
-					var ogg := oggetto_a(ev.position)
-					if ogg != "":
-						oggetto_cliccato.emit(ogg, r)
-					elif r != "":
-						regione_cliccata.emit(r)
+					_clicca(ev.position)
 	elif ev is InputEventMouseMotion:
-		if _trascina and _tocchi.size() < 2:
+		if _trascina:
 			var d: Vector2 = ev.position - _ultimo
 			_trascinato += d.length()
 			if zoom > 1.0:
@@ -118,26 +127,17 @@ func _gui_input(ev: InputEvent) -> void:
 			sopra = r2
 			regione_sopra.emit(r2)
 			queue_redraw()
-	elif ev is InputEventScreenTouch:
-		if ev.pressed:
-			_tocchi[ev.index] = ev.position
-		else:
-			_tocchi.erase(ev.index)
-		if _tocchi.size() == 2:
-			var k: Array = _tocchi.keys()
-			_dist_pizzico = (_tocchi[k[0]] as Vector2).distance_to(_tocchi[k[1]])
-	elif ev is InputEventScreenDrag:
-		_tocchi[ev.index] = ev.position
-		if _tocchi.size() == 2:
-			var k: Array = _tocchi.keys()
-			var a: Vector2 = _tocchi[k[0]]
-			var b: Vector2 = _tocchi[k[1]]
-			var dist := a.distance_to(b)
-			if _dist_pizzico > 0:
-				zooma(dist / _dist_pizzico, (a + b) / 2.0)
-			_dist_pizzico = dist
 	elif ev is InputEventMagnifyGesture:
 		zooma(ev.factor, ev.position)
+
+## clic o tocco breve: un oggetto (se c'è) o la regione sotto il punto
+func _clicca(pos: Vector2) -> void:
+	var r := regione_a(pos)
+	var ogg := oggetto_a(pos)
+	if ogg != "":
+		oggetto_cliccato.emit(ogg, r)
+	elif r != "":
+		regione_cliccata.emit(r)
 
 func oggetto_a(pos: Vector2) -> String:
 	for x in cliccabili:
